@@ -28,11 +28,14 @@ labkit is one Python file. It needs Python 3.11+ and `git`, and has no Python de
 | `.scratch/` | owned | Specs, tickets, `sessions/` and `handoffs/`. Committed, so every agent sees the same queue. |
 | `.agents/skills/` | managed + local | Skills from the kit (listed in `.labkit.json`) plus any you add for this project. |
 | `CLAUDE.md`, `GEMINI.md`, `.claude/skills` | managed | Adapters: one-line `@AGENTS.md` imports and a symlink. Never put content here. |
+| `.agents/workflows/<skill>.md` | managed | Antigravity adapter: one workflow per user-invoked skill, pointing at its `SKILL.md`. |
 | `.labkit.json` | managed | Profiles, tools, source pins, and the hash of each managed skill as installed. |
 
 **Owned** files are written once and are yours; labkit never overwrites them. **Managed** files follow the kit. `sync` updates them, but if you edited a managed skill in place, sync keeps your copy and tells you.
 
 Codex, Cursor and Antigravity read `AGENTS.md` and `.agents/skills/` natively. Claude Code needs a `CLAUDE.md` that imports `AGENTS.md`, and a `.claude/skills` link. Antigravity also reads `GEMINI.md`.
+
+The Antigravity IDE has a further gap. Its `/` menu lists workflows, not skills, and its agent never sees a skill marked `disable-model-invocation: true`. Those skills, such as `/wayfinder` and `/to-spec`, would be unreachable there. For each one, labkit writes a workflow file that tells the agent to read the skill and follow it. Each file carries a `labkit:workflow` marker; sync regenerates and removes only files that have it, so hand-written workflows are never touched.
 
 ## Commands
 

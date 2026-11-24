@@ -20,6 +20,7 @@ files = { "CLAUDE.md" = "@AGENTS.md\\n" }
 [adapters.codex]
 [adapters.antigravity]
 files = { "GEMINI.md" = "@AGENTS.md\\n" }
+workflows = { dir = ".agents/workflows", prefix = "" }
 [defaults]
 profiles = ["core"]
 tools = ["claude", "codex", "antigravity"]
@@ -39,7 +40,8 @@ class LabkitTest(unittest.TestCase):
                    "---\nname: alpha\ndescription: Alpha.\n---\nThen run `/beta`.\n")
         self.write(self.src / "skills/beta/SKILL.md",
                    "---\nname: beta\ndescription: Beta.\n---\nSave to the temporary directory, please.\n")
-        self.write(self.src / "skills/gamma/SKILL.md", "---\nname: gamma\ndescription: Gamma.\n---\nG\n")
+        self.write(self.src / "skills/gamma/SKILL.md",
+                   "---\nname: gamma\ndescription: >-\n  Gamma, folded\n  over two lines.\ndisable-model-invocation: true\n---\nG\n")
         sh("git", "init", "-q", "-b", "main", cwd=self.src)
         sh("git", "config", "uploadpack.allowAnySHA1InWant", "true", cwd=self.src)
         self.commit("v1")
@@ -192,6 +194,32 @@ more = ["gamma"]
         self.write(self.ws / ".scratch/sessions/2026-01-02-0900-x.md", "Started: t\nStatus: open\n")
         out = self.run_labkit("doctor").stdout
         self.assertIn("1 earlier session record(s) never closed: 2026-01-01-0900-x.md", out)
+
+    def test_user_invoked_skills_get_workflow_shims(self) -> None:
+        self.run_labkit("init", "--profiles", "more")
+        wf = self.ws / ".agents/workflows/gamma.md"
+        text = wf.read_text()
+        self.assertIn('description: "Gamma, folded over two lines."', text)
+        self.assertIn("Read `.agents/skills/gamma/SKILL.md` and follow it.", text)
+        self.assertFalse((self.ws / ".agents/workflows/alpha.md").exists())
+        self.assertIn("1 workflow shims", self.run_labkit("doctor").stdout)
+
+    def test_workflow_shims_follow_skills_and_spare_hand_written_ones(self) -> None:
+        self.run_labkit("init", "--profiles", "more")
+        mine = self.ws / ".agents/workflows/deploy.md"
+        self.write(mine, "---\ndescription: Mine.\n---\nDeploy.\n")
+        out = self.run_labkit("sync", "--profiles", "").stdout
+        self.assertIn("remove workflow .agents/workflows/gamma.md", out)
+        self.assertFalse((self.ws / ".agents/workflows/gamma.md").exists())
+        self.assertTrue(mine.exists())
+        self.run_labkit("sync", "--profiles", "more", "--tools", "claude,codex")
+        self.assertFalse((self.ws / ".agents/workflows/gamma.md").exists())
+        self.assertTrue(mine.exists())
+
+    def test_doctor_flags_a_stale_workflow_shim(self) -> None:
+        self.run_labkit("init", "--profiles", "more")
+        shutil.rmtree(self.ws / ".agents/skills/gamma")
+        self.assertIn("points at a skill that is gone", self.run_labkit("doctor").stdout)
 
     def test_stale_patch_is_reported_and_skill_installs_unpatched(self) -> None:
         self.write_config(self.head(), pattern="text that is not there")

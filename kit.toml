@@ -116,9 +116,13 @@ note = "Codex reads AGENTS.md and .agents/skills/ natively."
 [adapters.cursor]
 note = "Cursor reads AGENTS.md and .agents/skills/ natively."
 
+# `workflows`: write .agents/workflows/<skill>.md for each user-invoked skill (disable-model-invocation: true).
+# The Antigravity IDE lists workflows, not skills, in its `/` menu, and hides user-invoked skills from the model.
+# Set `prefix` (e.g. "s-") if the IDE resolves `/<skill>` to the hidden skill instead of the workflow.
 [adapters.antigravity]
-note  = "Antigravity reads .agents/skills/ natively. GEMINI.md imports AGENTS.md for rules."
-files = { "GEMINI.md" = "@AGENTS.md\n" }
+note      = "Antigravity reads .agents/skills/ natively. GEMINI.md imports AGENTS.md for rules."
+files     = { "GEMINI.md" = "@AGENTS.md\n" }
+workflows = { dir = ".agents/workflows", prefix = "" }
 
 [defaults]
 profiles = ["core"]
