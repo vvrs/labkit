@@ -96,3 +96,7 @@ The tests run offline against a throwaway local git repo.
 ## Credits
 
 The `docs/agents/` templates are adapted from mattpocock/skills (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
