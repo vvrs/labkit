@@ -12,7 +12,7 @@ Each fact has one home. Write it there and point to it from everywhere else.
 
 - Vocabulary: `CONTEXT.md`
 - Decisions and their reasons: `docs/adr/`
-- Work in flight (specs, tickets, handoffs): `.scratch/`
+- Work in flight (specs, tickets, session records, handoffs): `.scratch/`
 - How things build and run: the code, its build files, and its `--help`. A doc that restates them is a cache. Delete it when it goes stale.
 - Skills: `.agents/skills/`
 
@@ -24,7 +24,7 @@ To be written by the first `/grill-with-docs` session.
 
 ## Sessions
 
-Start by reading the newest file in `.scratch/handoffs/` and the open tickets under `.scratch/`. End a session that leaves work open with `/handoff`.
+Begin each session with `/session-begin` and end it with `/session-end`. They keep a timed record per session in `.scratch/sessions/`. An agent that cannot invoke skills reads `.agents/skills/session-begin/SKILL.md` and follows it.
 
 ## Agent skills
 

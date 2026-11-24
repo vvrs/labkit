@@ -25,6 +25,12 @@ ref = "2b32b92ec8e8fcfb7069af3e1a89c0cabc3bf9aa"
 track   = "HEAD"
 license = "MIT"
 
+[sources.adhd]
+repo    = "https://github.com/ayghri/i-have-adhd"
+ref = "1ecea1993b7fce257ffbd686c070948b5e07eda6"
+track   = "HEAD"
+license = "MIT"
+
 # ---------------------------------------------------------------- skills
 # skill name = "<source>:<folder in that repo>". Use "kit:skills/<name>" for a
 # skill that lives in this kit.
@@ -59,6 +65,9 @@ wait-what                     = "mattpocock:skills/productivity/wait-what"
 writing-for-agents            = "mattpocock:skills/productivity/writing-for-agents"
 find-skills                   = "vercel:skills/find-skills"
 lavish                        = "lavish:skills/lavish"
+i-have-adhd                   = "adhd:skills/i-have-adhd"
+session-begin                 = "kit:skills/session-begin"
+session-end                   = "kit:skills/session-end"
 
 # ---------------------------------------------------------------- patches
 # Edits applied to an upstream skill after fetching. `pattern` is a Python
@@ -83,8 +92,11 @@ core = [
   "diagnosing-bugs", "prototype", "handoff", "research", "wayfinder",
   "triage", "to-questionnaire", "wait-what", "teach", "wizard",
   "writing-for-agents", "setup-matt-pocock-skills",
+  "session-begin", "session-end",
 ]
 extras = ["lavish", "find-skills"]
+# Reply style for readers with ADHD. /session-begin turns it on for the session when installed.
+focus  = ["i-have-adhd"]
 
 # ---------------------------------------------------------------- adapters
 # AGENTS.md and .agents/skills/ are the single source of truth.

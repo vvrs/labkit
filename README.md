@@ -25,7 +25,7 @@ labkit is one Python file. It needs Python 3.11+ and `git`, and has no Python de
 | `CONTEXT.md` | owned | Glossary. Starts as a stub with a `labkit:bootstrap` marker. |
 | `docs/adr/` | owned | Decisions and their reasons. |
 | `docs/agents/` | owned | How the skills find the tracker, the triage labels, and the domain docs. |
-| `.scratch/` | owned | Specs, tickets, and `handoffs/`. Committed, so every agent sees the same queue. |
+| `.scratch/` | owned | Specs, tickets, `sessions/` and `handoffs/`. Committed, so every agent sees the same queue. |
 | `.agents/skills/` | managed + local | Skills from the kit (listed in `.labkit.json`) plus any you add for this project. |
 | `CLAUDE.md`, `GEMINI.md`, `.claude/skills` | managed | Adapters: one-line `@AGENTS.md` imports and a symlink. Never put content here. |
 | `.labkit.json` | managed | Profiles, tools, source pins, and the hash of each managed skill as installed. |
@@ -53,15 +53,24 @@ Codex, Cursor and Antigravity read `AGENTS.md` and `.agents/skills/` natively. C
 - managed skills edited in place, and skills with a newer kit version
 - gaps in ADR numbering, and a `CONTEXT.md` that was never filled in
 
+## Sessions
+
+Start each sitting with `/session-begin`. It reads the clock and opens a record in `.scratch/sessions/`. It also gathers the state (the last session's Next list, uncommitted work, sessions left open, the wayfinder frontier) and leads with one action you can start in two minutes.
+
+End with `/session-end`. It writes the end time, the duration, what was done with proof (commits, paths, tickets), what is still open, and a numbered Next list. It also moves any unrecorded decision or term into an ADR or `CONTEXT.md`. Both skills are in `core`, and the record format is `skills/session-end/RECORD-FORMAT.md`.
+
+For replies shaped for a reader with ADHD, add the `focus` profile (`--profiles focus`). It installs [i-have-adhd](https://github.com/ayghri/i-have-adhd), and `/session-begin` turns it on for every session in that workspace.
+
 ## Where skills come from
 
-labkit includes no skill text of its own. [`kit.toml`](kit.toml) lists git sources pinned to a commit and maps each skill to a folder in one of them. On install, labkit fetches the source into `~/.cache/labkit` and copies the skill folder into the workspace. It adds the source's `LICENSE` to each installed skill and then applies any `[[patches]]`.
+Apart from `session-begin` and `session-end` in [`skills/`](skills/), labkit includes no skill text. [`kit.toml`](kit.toml) lists git sources pinned to a commit and maps each skill to a folder in one of them. On install, labkit fetches the source into `~/.cache/labkit` and copies the skill folder into the workspace. It adds the source's `LICENSE` to each installed skill and then applies any `[[patches]]`.
 
 The default sources, all MIT:
 
 - [mattpocock/skills](https://github.com/mattpocock/skills): the engineering and productivity skills (grilling, domain modeling, specs, tickets, TDD, wayfinder, handoff, and more)
 - [vercel-labs/skills](https://github.com/vercel-labs/skills): `find-skills`, in the `extras` profile
 - [kunchenguid/lavish-axi](https://github.com/kunchenguid/lavish-axi): `lavish`, in the `extras` profile
+- [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd): `i-have-adhd`, in the `focus` profile
 
 There is one patch. `handoff` writes into `.scratch/handoffs/` instead of the OS temp folder, because a handoff in `/tmp` is invisible to the next agent. A patch that stops matching after an upgrade is reported, and that skill installs unpatched.
 

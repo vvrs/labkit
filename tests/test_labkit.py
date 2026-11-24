@@ -175,8 +175,23 @@ more = ["gamma"]
         shutil.rmtree(self.ws / ".agents/skills/beta")
         out = self.run_labkit("doctor").stdout
         self.assertIn(".cursorrules is an instruction file outside AGENTS.md", out)
-        self.assertIn("sends the agent to `/beta`, which is not installed", out)
+        self.assertIn("sends the agent to `/beta`, which the kit offers but this workspace lacks", out)
         self.assertIn("managed skill beta is missing", out)
+
+    def test_kit_local_skills_install_with_their_files(self) -> None:
+        text = self.config.read_text().replace('gamma = "up:skills/gamma"',
+                                               'gamma = "up:skills/gamma"\nsession-end = "kit:skills/session-end"')
+        self.config.write_text(text.replace('core = ["alpha", "beta"]', 'core = ["alpha", "beta", "session-end"]'))
+        self.run_labkit("init")
+        self.assertTrue((self.ws / ".agents/skills/session-end/RECORD-FORMAT.md").is_file())
+        self.assertFalse((self.ws / ".agents/skills/session-end/LICENSE").exists())
+
+    def test_doctor_reports_sessions_left_open(self) -> None:
+        self.run_labkit("init")
+        self.write(self.ws / ".scratch/sessions/2026-01-01-0900-x.md", "Started: t\nStatus: open\n")
+        self.write(self.ws / ".scratch/sessions/2026-01-02-0900-x.md", "Started: t\nStatus: open\n")
+        out = self.run_labkit("doctor").stdout
+        self.assertIn("1 earlier session record(s) never closed: 2026-01-01-0900-x.md", out)
 
     def test_stale_patch_is_reported_and_skill_installs_unpatched(self) -> None:
         self.write_config(self.head(), pattern="text that is not there")

@@ -9,7 +9,8 @@ Issues, specs, and handoffs for this repo live as markdown files in `.scratch/`,
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`. Never put tickets in one combined file.
 - Triage state is a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
-- Handoffs are `.scratch/handoffs/<YYYY-MM-DD>-<slug>.md`. The newest one is where a fresh session starts.
+- Session records are `.scratch/sessions/<YYYY-MM-DD-HHMM>-<agent>.md`, written by `/session-begin` and `/session-end`. The newest closed one's `## Next` is where a fresh session starts.
+- Handoffs are `.scratch/handoffs/<YYYY-MM-DD>-<slug>.md`, for passing one thread to another agent or folder mid-phase.
 
 ## When a skill says "publish to the issue tracker"
 

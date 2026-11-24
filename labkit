@@ -45,8 +45,6 @@ STRAY_INSTRUCTIONS = [
 ]
 # Text that ties a skill to one tool's runtime.
 VENDOR_MARKERS = re.compile(r"~/\.cursor|cursor\.com|\.cursor/|bugbot`? subagent|Codex Automation|Cursor-only", re.I)
-# Slash commands that are harness built-ins rather than skills.
-HARNESS_COMMANDS = {"clear", "compact", "context", "help", "settings", "tmp", "model", "init"}
 
 C = {"ok": "\033[32m", "warn": "\033[33m", "fail": "\033[31m", "info": "\033[36m", "end": "\033[0m"}
 if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
@@ -433,8 +431,8 @@ def doctor(root: Path) -> int:
         m = VENDOR_MARKERS.search(text)
         if m:
             r("warn", f"skill {n} depends on one tool's runtime ({m.group(0)!r})")
-        for ref in sorted(set(re.findall(r"`/([a-z][a-z0-9-]+)`", text)) - set(names) - HARNESS_COMMANDS):
-            r("warn", f"skill {n} sends the agent to `/{ref}`, which is not installed")
+        for ref in sorted(set(re.findall(r"`/([a-z][a-z0-9-]+)`", text)) & set(kit.get("skills", {})) - set(names)):
+            r("warn", f"skill {n} sends the agent to `/{ref}`, which the kit offers but this workspace lacks")
         if n in managed:
             h = tree_hash(sdir / n)
             if h != managed[n]:
@@ -461,6 +459,11 @@ def doctor(root: Path) -> int:
         r("warn", f"ADR numbers are not 0001..{len(nums):04d} without gaps: {nums}")
     elif nums:
         r("ok", f"{len(nums)} ADRs")
+
+    sess = sorted((root / ".scratch/sessions").glob("[0-9]*.md")) if (root / ".scratch/sessions").is_dir() else []
+    unclosed = [p.name for p in sess[:-1] if re.search(r"^Status:\s*open", p.read_text(), re.M)]
+    if unclosed:
+        r("info", f"{len(unclosed)} earlier session record(s) never closed: {', '.join(unclosed[:3])}")
 
     # Git: the directory, not a chat, is the record.
     if not (root / ".git").exists():
