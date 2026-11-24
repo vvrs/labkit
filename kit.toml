@@ -1,0 +1,113 @@
+# labkit configuration: where skills come from, which skills a workspace gets,
+# and how each agent tool finds them. Edit this file to change every future
+# `labkit init` and every `labkit sync`.
+
+# ---------------------------------------------------------------- sources
+# Git repositories that hold skills, pinned to a commit so every workspace
+# installs the same bytes. `labkit upgrade` moves `ref` to the head of `track`.
+# labkit copies each source's LICENSE into every skill it installs from it.
+
+[sources.mattpocock]
+repo    = "https://github.com/mattpocock/skills"
+ref = "d65391149dbb5fe76478e76fa8d5122b2aa5a70e"
+track   = "HEAD"
+license = "MIT"
+
+[sources.vercel]
+repo    = "https://github.com/vercel-labs/skills"
+ref = "57217cf86ba38148a57af9e90d14a4c049558330"
+track   = "HEAD"
+license = "MIT"
+
+[sources.lavish]
+repo    = "https://github.com/kunchenguid/lavish-axi"
+ref = "2b32b92ec8e8fcfb7069af3e1a89c0cabc3bf9aa"
+track   = "HEAD"
+license = "MIT"
+
+# ---------------------------------------------------------------- skills
+# skill name = "<source>:<folder in that repo>". Use "kit:skills/<name>" for a
+# skill that lives in this kit.
+
+[skills]
+ask-matt                      = "mattpocock:skills/engineering/ask-matt"
+code-review                   = "mattpocock:skills/engineering/code-review"
+codebase-design               = "mattpocock:skills/engineering/codebase-design"
+diagnosing-bugs               = "mattpocock:skills/engineering/diagnosing-bugs"
+domain-modeling               = "mattpocock:skills/engineering/domain-modeling"
+grill-with-docs               = "mattpocock:skills/engineering/grill-with-docs"
+implement                     = "mattpocock:skills/engineering/implement"
+implement-spec                = "mattpocock:skills/engineering/implement-spec"
+improve-codebase-architecture = "mattpocock:skills/engineering/improve-codebase-architecture"
+pr                            = "mattpocock:skills/engineering/pr"
+prototype                     = "mattpocock:skills/engineering/prototype"
+research                      = "mattpocock:skills/engineering/research"
+retro                         = "mattpocock:skills/engineering/retro"
+setup-matt-pocock-skills      = "mattpocock:skills/engineering/setup-matt-pocock-skills"
+tdd                           = "mattpocock:skills/engineering/tdd"
+to-spec                       = "mattpocock:skills/engineering/to-spec"
+to-tickets                    = "mattpocock:skills/engineering/to-tickets"
+triage                        = "mattpocock:skills/engineering/triage"
+wayfinder                     = "mattpocock:skills/engineering/wayfinder"
+wizard                        = "mattpocock:skills/engineering/wizard"
+grill-me                      = "mattpocock:skills/productivity/grill-me"
+grilling                      = "mattpocock:skills/productivity/grilling"
+handoff                       = "mattpocock:skills/productivity/handoff"
+teach                         = "mattpocock:skills/productivity/teach"
+to-questionnaire              = "mattpocock:skills/productivity/to-questionnaire"
+wait-what                     = "mattpocock:skills/productivity/wait-what"
+writing-for-agents            = "mattpocock:skills/productivity/writing-for-agents"
+find-skills                   = "vercel:skills/find-skills"
+lavish                        = "lavish:skills/lavish"
+
+# ---------------------------------------------------------------- patches
+# Edits applied to an upstream skill after fetching. `pattern` is a Python
+# regex; `replace` is literal text. A patch that stops matching after an
+# upgrade is reported, and the skill installs unpatched.
+
+[[patches]]
+skill   = "handoff"
+file    = "SKILL.md"
+why     = "A handoff in the OS temp folder is invisible to the next agent."
+pattern = "Save to the temporary directory of the user's OS[^\\n]*"
+replace = "Save it in the workspace at `.scratch/handoffs/<YYYY-MM-DD>-<slug>.md`, so the next agent finds it whichever tool it runs in."
+
+# ---------------------------------------------------------------- profiles
+# A profile is a named set of skills. `core` is always installed.
+
+[profiles]
+core = [
+  "ask-matt", "grilling", "grill-me", "grill-with-docs", "domain-modeling",
+  "codebase-design", "improve-codebase-architecture",
+  "to-spec", "to-tickets", "implement", "implement-spec", "tdd", "code-review", "pr", "retro",
+  "diagnosing-bugs", "prototype", "handoff", "research", "wayfinder",
+  "triage", "to-questionnaire", "wait-what", "teach", "wizard",
+  "writing-for-agents", "setup-matt-pocock-skills",
+]
+extras = ["lavish", "find-skills"]
+
+# ---------------------------------------------------------------- adapters
+# AGENTS.md and .agents/skills/ are the single source of truth.
+# An adapter adds only what one tool needs to find them: symlinks and one-line shim files.
+# `links`: path -> symlink target (relative to the link's own folder).
+# `files`: path -> exact content. labkit never overwrites a file whose content differs.
+# To support a new agent, add a table here and run `labkit sync --tools ...`.
+
+[adapters.claude]
+note  = "Claude Code reads CLAUDE.md and .claude/skills/, not .agents/skills/."
+links = { ".claude/skills" = "../.agents/skills" }
+files = { "CLAUDE.md" = "@AGENTS.md\n" }
+
+[adapters.codex]
+note = "Codex reads AGENTS.md and .agents/skills/ natively."
+
+[adapters.cursor]
+note = "Cursor reads AGENTS.md and .agents/skills/ natively."
+
+[adapters.antigravity]
+note  = "Antigravity reads .agents/skills/ natively. GEMINI.md imports AGENTS.md for rules."
+files = { "GEMINI.md" = "@AGENTS.md\n" }
+
+[defaults]
+profiles = ["core"]
+tools    = ["claude", "codex", "cursor", "antigravity"]

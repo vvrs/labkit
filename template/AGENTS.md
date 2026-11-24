@@ -1,0 +1,45 @@
+# {{NAME}}
+
+{{PURPOSE}}
+
+If `CONTEXT.md` still holds the `labkit:bootstrap` marker, run `/grill-with-docs` on the project's goal before any other work. That session fills `CONTEXT.md`, writes the first ADRs, and replaces the Layout section below.
+
+Read `CONTEXT.md` for vocabulary. Read `docs/adr/` before changing a decision it records.
+
+## Sources of truth
+
+Each fact has one home. Write it there and point to it from everywhere else.
+
+- Vocabulary: `CONTEXT.md`
+- Decisions and their reasons: `docs/adr/`
+- Work in flight (specs, tickets, handoffs): `.scratch/`
+- How things build and run: the code, its build files, and its `--help`. A doc that restates them is a cache. Delete it when it goes stale.
+- Skills: `.agents/skills/`
+
+A chat is never a source. Before a session ends, move anything worth keeping into one of these homes. The next session may run in a different agent.
+
+## Layout
+
+To be written by the first `/grill-with-docs` session.
+
+## Sessions
+
+Start by reading the newest file in `.scratch/handoffs/` and the open tickets under `.scratch/`. End a session that leaves work open with `/handoff`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues, specs, and handoffs live as markdown files under `.scratch/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Instruction files
+
+This file is the only instruction file. `CLAUDE.md` and `GEMINI.md` hold one import line each. labkit writes them, and `.labkit.json` records which skills labkit manages. Run `labkit doctor` after editing this file, a skill, or the layout.

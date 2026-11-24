@@ -1,0 +1,508 @@
+#!/usr/bin/env python3
+"""labkit: scaffold an agent-neutral workspace and keep it honest.
+
+    labkit init    [DIR]   new workspace in an empty directory
+    labkit adopt   [DIR]   bring an existing workspace under labkit
+    labkit sync    [DIR]   pull skill and adapter changes from the kit
+    labkit doctor  [DIR]   check that the workspace still has one source of truth
+    labkit upgrade [SRC]   move kit.toml's pinned skill sources to their latest commit
+
+Two kinds of files:
+  owned    template files (AGENTS.md, CONTEXT.md, docs/...). Written once, never overwritten.
+  managed  kit skills, adapter links and shims, .labkit.json. Sync updates them, but keeps local edits.
+Skills in .agents/skills/ that the kit does not list are project-local and never touched.
+
+Skills are fetched from the git sources pinned in kit.toml, cached under ~/.cache/labkit.
+"""
+from __future__ import annotations
+
+import argparse
+import atexit
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parent
+CONFIG = Path(os.environ.get("LABKIT_CONFIG") or KIT / "kit.toml")
+CACHE = Path(os.environ.get("LABKIT_CACHE")
+             or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "labkit")
+LOCK = ".labkit.json"
+SKILLS = Path(".agents/skills")
+BOOTSTRAP = "labkit:bootstrap"
+
+# Files other agents read as instructions. Outside adapters they fork the source of truth.
+STRAY_INSTRUCTIONS = [
+    "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "AGENTS.override.md", ".cursorrules",
+    ".cursor/rules", ".windsurfrules", ".clinerules", ".github/copilot-instructions.md",
+    ".agent/rules", ".agents/rules",
+]
+# Text that ties a skill to one tool's runtime.
+VENDOR_MARKERS = re.compile(r"~/\.cursor|cursor\.com|\.cursor/|bugbot`? subagent|Codex Automation|Cursor-only", re.I)
+# Slash commands that are harness built-ins rather than skills.
+HARNESS_COMMANDS = {"clear", "compact", "context", "help", "settings", "tmp", "model", "init"}
+
+C = {"ok": "\033[32m", "warn": "\033[33m", "fail": "\033[31m", "info": "\033[36m", "end": "\033[0m"}
+if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+    C = {k: "" for k in C}
+
+
+class LabkitError(Exception):
+    pass
+
+
+def say(level: str, msg: str) -> None:
+    print(f"{C[level]}{level:>5}{C['end']}  {msg}")
+
+
+def git(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+
+
+# ------------------------------------------------------------------ kit
+
+def load_kit() -> dict:
+    with open(CONFIG, "rb") as f:
+        return tomllib.load(f)
+
+
+def kit_version() -> str:
+    r = git("-C", str(KIT), "describe", "--always", "--dirty")
+    return r.stdout.strip() if r.returncode == 0 else "unversioned"
+
+
+def tree_hash(p: Path) -> str:
+    h = hashlib.sha256()
+    for f in sorted(x for x in p.rglob("*") if x.is_file() and "__pycache__" not in x.parts):
+        h.update(f.relative_to(p).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
+_checkouts: dict[str, Path] = {}
+_built: dict[str, Path] = {}
+_tmp = Path(tempfile.mkdtemp(prefix="labkit-"))
+atexit.register(shutil.rmtree, _tmp, True)
+
+
+def checkout(name: str, src: dict) -> Path:
+    """The source's repo, checked out at its pinned ref, in the cache."""
+    if name in _checkouts:
+        return _checkouts[name]
+    d = CACHE / "sources" / name
+    if not (d / ".git").exists():
+        d.mkdir(parents=True, exist_ok=True)
+        git("init", "-q", cwd=d)
+        git("remote", "add", "origin", src["repo"], cwd=d)
+    else:
+        git("remote", "set-url", "origin", src["repo"], cwd=d)
+    ref = src["ref"]
+    target = ref
+    if git("rev-parse", "-q", "--verify", f"{ref}^{{commit}}", cwd=d).returncode != 0:
+        r = git("fetch", "-q", "--depth", "1", "origin", ref, cwd=d)
+        if r.returncode:
+            raise LabkitError(f"cannot fetch {src['repo']} at {ref}: {r.stderr.strip()}")
+        target = "FETCH_HEAD"
+    r = git("checkout", "-q", "--detach", "-f", target, cwd=d)
+    if r.returncode:
+        raise LabkitError(f"cannot check out {src['repo']} at {ref}: {r.stderr.strip()}")
+    _checkouts[name] = d
+    return d
+
+
+def build(kit: dict, name: str) -> Path:
+    """The skill as the kit would install it: upstream folder + upstream LICENSE + kit patches."""
+    if name in _built:
+        return _built[name]
+    srcname, _, path = kit["skills"][name].partition(":")
+    if srcname == "kit":
+        base = KIT
+    elif srcname in kit.get("sources", {}):
+        base = checkout(srcname, kit["sources"][srcname])
+    else:
+        raise LabkitError(f"skill {name} names unknown source {srcname!r}")
+    src = base / path
+    if not (src / "SKILL.md").is_file():
+        raise LabkitError(f"skill {name}: no SKILL.md at {srcname}:{path}")
+    out = _tmp / name
+    shutil.copytree(src, out, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+    lic = next((base / f for f in ("LICENSE", "LICENSE.md", "LICENSE.txt") if (base / f).is_file()), None)
+    if srcname != "kit" and lic and not any(out.glob("LICENSE*")):
+        shutil.copy(lic, out / "LICENSE")
+    for p in kit.get("patches", []):
+        if p["skill"] != name:
+            continue
+        f = out / p["file"]
+        text, n = re.subn(p["pattern"], lambda _m: p["replace"], f.read_text())
+        if n:
+            f.write_text(text)
+        else:
+            say("warn", f"patch on {name}/{p['file']} no longer matches upstream; installed unpatched")
+    _built[name] = out
+    return out
+
+
+def skills_for(kit: dict, profiles: list[str]) -> list[str]:
+    names: list[str] = []
+    for prof in ["core", *profiles]:
+        if prof not in kit["profiles"]:
+            raise LabkitError(f"unknown profile {prof!r}; kit has {sorted(kit['profiles'])}. "
+                              f"Pick again with `labkit sync --profiles ...`")
+        names += [n for n in kit["profiles"][prof] if n not in names]
+    missing = [n for n in names if n not in kit.get("skills", {})]
+    if missing:
+        raise LabkitError(f"profiles list skills with no [skills] entry in {CONFIG}: {missing}")
+    return names
+
+
+def split(v: str | None) -> list[str] | None:
+    return None if v is None else [x for x in v.split(",") if x]
+
+
+# ------------------------------------------------------------------ lock
+
+def read_lock(root: Path) -> dict:
+    p = root / LOCK
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def write_lock(root: Path, kit: dict, lock: dict, dry: bool) -> None:
+    lock["kit_version"] = kit_version()
+    lock["sources"] = {n: s["ref"] for n, s in kit.get("sources", {}).items()}
+    lock.pop("kit", None)
+    if not dry:
+        (root / LOCK).write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n")
+
+
+# ------------------------------------------------------------------ steps
+
+def copy_template(root: Path, name: str, purpose: str, dry: bool) -> None:
+    src = KIT / "template"
+    for f in sorted(x for x in src.rglob("*") if x.is_file()):
+        rel = f.relative_to(src)
+        rel = rel.with_name(".gitignore") if rel.name == "_gitignore" else rel
+        dst = root / rel
+        if dst.exists():
+            continue
+        say("info", f"write {rel}")
+        if not dry:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(f.read_text().replace("{{NAME}}", name).replace("{{PURPOSE}}", purpose))
+
+
+def sync_skills(root: Path, kit: dict, wanted: list[str], lock: dict, force: bool, dry: bool) -> None:
+    dest = root / SKILLS
+    old: dict = lock.get("skills", {})
+    new: dict = {}
+    for n in wanted:
+        src, dst = build(kit, n), dest / n
+        kh = tree_hash(src)
+        if not dst.exists():
+            say("info", f"add skill {n}")
+            if not dry:
+                shutil.copytree(src, dst)
+            new[n] = kh
+            continue
+        lh = tree_hash(dst)
+        if lh == kh:
+            new[n] = kh
+        elif force or old.get(n) == lh:
+            say("info", f"update skill {n}")
+            if not dry:
+                shutil.rmtree(dst)
+                shutil.copytree(src, dst)
+            new[n] = kh
+        else:
+            say("warn", f"skill {n} differs from the kit; kept the local copy "
+                        f"(--force takes the kit's; a [[patches]] entry in kit.toml makes the edit permanent)")
+            if n in old:
+                new[n] = old[n]
+    for n, h in old.items():
+        if n in new or not (dest / n).exists():
+            continue
+        if tree_hash(dest / n) == h:
+            say("info", f"remove skill {n} (no longer in a selected profile)")
+            if not dry:
+                shutil.rmtree(dest / n)
+        else:
+            say("warn", f"skill {n} left the profiles but has local edits; it is now project-local")
+    lock["skills"] = new
+
+
+def sync_adapters(root: Path, kit: dict, tools: list[str], lock: dict, dry: bool) -> None:
+    adapters = kit["adapters"]
+    unknown = [t for t in tools if t not in adapters]
+    if unknown:
+        raise LabkitError(f"unknown tool(s) {unknown}; add an [adapters.<tool>] table to {CONFIG}")
+    for t in tools:
+        for path, target in adapters[t].get("links", {}).items():
+            p = root / path
+            if p.is_symlink() and os.readlink(p) == target:
+                continue
+            if p.exists() or p.is_symlink():
+                say("warn", f"{path} exists and is not a link to {target}; left alone")
+                continue
+            say("info", f"link {path} -> {target}")
+            if not dry:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.symlink_to(target)
+        for path, content in adapters[t].get("files", {}).items():
+            p = root / path
+            if not p.exists():
+                say("info", f"write shim {path}")
+                if not dry:
+                    p.write_text(content)
+            elif p.read_text() != content:
+                say("warn", f"{path} has its own content; move it into AGENTS.md and leave only {content.strip()!r}")
+    for t in set(lock.get("tools", [])) - set(tools):
+        for path, target in adapters.get(t, {}).get("links", {}).items():
+            p = root / path
+            if p.is_symlink() and os.readlink(p) == target:
+                say("info", f"unlink {path}")
+                if not dry:
+                    p.unlink()
+        for path, content in adapters.get(t, {}).get("files", {}).items():
+            p = root / path
+            if p.exists() and p.read_text() == content:
+                say("info", f"remove shim {path}")
+                if not dry:
+                    p.unlink()
+    lock["tools"] = tools
+
+
+def git_init(root: Path, dry: bool) -> None:
+    if (root / ".git").exists():
+        return
+    say("info", "git init -b main")
+    if not dry:
+        r = git("init", "-q", "-b", "main", str(root))
+        if r.returncode:
+            raise LabkitError(f"git init failed: {r.stderr.strip()}")
+
+
+# ------------------------------------------------------------------ commands
+
+def cmd_setup(a: argparse.Namespace, adopt: bool) -> int:
+    kit, root = load_kit(), Path(a.dir).resolve()
+    if not adopt:
+        root.mkdir(parents=True, exist_ok=True)
+        if [p for p in root.iterdir() if p.name != ".git"]:
+            raise LabkitError(f"{root} is not empty. Use `labkit adopt` for an existing workspace.")
+    elif not root.is_dir():
+        raise LabkitError(f"{root} does not exist")
+    if (root / LOCK).exists():
+        raise LabkitError(f"{root} already has {LOCK}; use `labkit sync`.")
+    profiles = split(a.profiles) or kit["defaults"]["profiles"]
+    tools = split(a.tools) or kit["defaults"]["tools"]
+    lock = {"profiles": [p for p in profiles if p != "core"]}
+    wanted = skills_for(kit, lock["profiles"])
+    git_init(root, a.dry_run)
+    copy_template(root, root.name, a.purpose, a.dry_run)
+    sync_skills(root, kit, wanted, lock, a.force, a.dry_run)
+    sync_adapters(root, kit, tools, lock, a.dry_run)
+    write_lock(root, kit, lock, a.dry_run)
+    print()
+    rc = doctor(root)
+    if not a.dry_run and not adopt:
+        print(f"\nNext: open {root} in any agent and run /grill-with-docs with the project's goal.")
+    return rc
+
+
+def cmd_sync(a: argparse.Namespace) -> int:
+    kit, root = load_kit(), Path(a.dir).resolve()
+    lock = read_lock(root)
+    if not lock:
+        raise LabkitError(f"no {LOCK} in {root}; run `labkit adopt` first")
+    if a.profiles is not None:
+        lock["profiles"] = [p for p in split(a.profiles) if p != "core"]
+    tools = split(a.tools) or lock.get("tools", kit["defaults"]["tools"])
+    sync_skills(root, kit, skills_for(kit, lock["profiles"]), lock, a.force, a.dry_run)
+    sync_adapters(root, kit, tools, lock, a.dry_run)
+    write_lock(root, kit, lock, a.dry_run)
+    print()
+    return doctor(root)
+
+
+def cmd_upgrade(a: argparse.Namespace) -> int:
+    kit, text = load_kit(), CONFIG.read_text()
+    for name, src in kit.get("sources", {}).items():
+        if a.sources and name not in a.sources:
+            continue
+        r = git("ls-remote", src["repo"], src.get("track", "HEAD"))
+        sha = r.stdout.split()[0] if r.returncode == 0 and r.stdout.strip() else None
+        if not sha:
+            say("warn", f"{name}: cannot read {src.get('track', 'HEAD')} of {src['repo']}")
+            continue
+        if sha == src["ref"]:
+            say("ok", f"{name} is current at {sha[:10]}")
+            continue
+        say("info", f"{name}: {src['ref'][:10]} -> {sha[:10]}  (review: {src['repo']}/compare/{src['ref'][:10]}...{sha[:10]})")
+        text = text.replace(f'ref = "{src["ref"]}"', f'ref = "{sha}"', 1)
+    if a.dry_run:
+        return 0
+    CONFIG.write_text(text)
+    kit = load_kit()
+    _checkouts.clear()
+    _built.clear()
+    for n in kit.get("skills", {}):
+        build(kit, n)
+    say("ok", f"all {len(kit.get('skills', {}))} skills build from the new pins; run `labkit sync` in each workspace")
+    return 0
+
+
+def frontmatter(text: str) -> dict:
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    if not m:
+        return {}
+    return {k: v.strip().strip("'\"") for k, v in re.findall(r"^([a-z][\w-]*):\s*(.*)$", m.group(1), re.M)}
+
+
+def doctor(root: Path) -> int:
+    kit, lock = load_kit(), read_lock(root)
+    bad = warns = 0
+
+    def r(level: str, msg: str) -> None:
+        nonlocal bad, warns
+        bad += level == "fail"
+        warns += level == "warn"
+        say(level, msg)
+
+    # Instructions: one file, and every pointer in it resolves.
+    agents = root / "AGENTS.md"
+    if not agents.is_file():
+        r("fail", "AGENTS.md is missing; it is the one instruction file every agent reads")
+    else:
+        text = agents.read_text()
+        n = text.count("\n")
+        r("warn" if n > 150 else "ok", f"AGENTS.md is {n} lines (every agent loads it on every turn)")
+        adapter_paths = {p for ad in kit["adapters"].values() for k in ("links", "files") for p in ad.get(k, {})}
+        for ref in sorted(set(re.findall(r"`([^`\s]+)`", text)) - adapter_paths):
+            if ref.startswith(("/", "-", "$", "@", "..")) or "<" in ref or "*" in ref or not re.search(r"[/.]", ref):
+                continue
+            if re.fullmatch(r"[\w.-]+\.(?:py|cpp|rs|jl|ulg|bag)", ref):
+                continue
+            if not (root / ref).exists():
+                r("warn", f"AGENTS.md points at `{ref}`, which does not exist")
+
+    shims = {p: c for t in lock.get("tools", []) for p, c in kit["adapters"].get(t, {}).get("files", {}).items()}
+    for s in STRAY_INSTRUCTIONS:
+        p = root / s
+        if not p.exists():
+            continue
+        if s in shims:
+            ok = p.read_text() == shims[s]
+            r("ok" if ok else "fail", f"{s} is {'the import shim' if ok else 'not the bare import shim; instructions are forking'}")
+        else:
+            r("warn", f"{s} is an instruction file outside AGENTS.md; fold it into AGENTS.md")
+    for p in root.rglob("*"):
+        if p.name in ("AGENTS.md", "CLAUDE.md") and p.parent != root and not ({".git", ".agents", "node_modules"} & set(p.parts)):
+            r("info", f"nested {p.relative_to(root)} (fine if it scopes a subtree, otherwise fold it into AGENTS.md)")
+
+    # Adapters: links resolve to the one skills folder.
+    for t in lock.get("tools", []):
+        for path, target in kit["adapters"].get(t, {}).get("links", {}).items():
+            p = root / path
+            if not p.is_symlink():
+                r("fail", f"{path} should be a link to {target} for {t}; run `labkit sync`")
+            elif not p.resolve().is_dir():
+                r("fail", f"{path} is a broken link")
+
+    # Skills: well-formed, tool-neutral, cross-references resolve, managed copies match the kit.
+    sdir = root / SKILLS
+    names = sorted(p.name for p in sdir.iterdir() if p.is_dir()) if sdir.is_dir() else []
+    managed = lock.get("skills", {})
+    local = [n for n in names if n not in managed]
+    r("ok", f"{len(names)} skills: {len(managed)} managed by labkit, {len(local)} project-local")
+    upstream_ok = True
+    for n in names:
+        f = sdir / n / "SKILL.md"
+        if not f.is_file():
+            r("fail", f"skill {n} has no SKILL.md")
+            continue
+        text = "".join(x.read_text(errors="ignore") for x in (sdir / n).rglob("*.md"))
+        fm = frontmatter(f.read_text())
+        if fm.get("name") != n:
+            r("warn", f"skill {n}: frontmatter name is {fm.get('name')!r}; tools key skills by folder name")
+        if not fm.get("description"):
+            r("warn", f"skill {n}: no description, so no agent can decide when to load it")
+        m = VENDOR_MARKERS.search(text)
+        if m:
+            r("warn", f"skill {n} depends on one tool's runtime ({m.group(0)!r})")
+        for ref in sorted(set(re.findall(r"`/([a-z][a-z0-9-]+)`", text)) - set(names) - HARNESS_COMMANDS):
+            r("warn", f"skill {n} sends the agent to `/{ref}`, which is not installed")
+        if n in managed:
+            h = tree_hash(sdir / n)
+            if h != managed[n]:
+                r("warn", f"skill {n} was edited here; add a [[patches]] entry to the kit or `labkit sync --force`")
+            elif upstream_ok and n in kit.get("skills", {}):
+                try:
+                    if tree_hash(build(kit, n)) != h:
+                        r("info", f"skill {n} has a newer kit version; run `labkit sync`")
+                except LabkitError as e:
+                    upstream_ok = False
+                    r("info", f"skipped the upstream comparison: {e}")
+    for n in set(managed) - set(names):
+        r("warn", f"managed skill {n} is missing; run `labkit sync`")
+
+    # Domain docs.
+    ctx = root / "CONTEXT.md"
+    if not ctx.exists():
+        r("warn", "CONTEXT.md is missing")
+    elif BOOTSTRAP in ctx.read_text():
+        r("info", "CONTEXT.md is still the bootstrap stub; run /grill-with-docs")
+    adrs = sorted((root / "docs/adr").glob("[0-9][0-9][0-9][0-9]-*.md")) if (root / "docs/adr").is_dir() else []
+    nums = [int(p.name[:4]) for p in adrs]
+    if nums and nums != list(range(1, len(nums) + 1)):
+        r("warn", f"ADR numbers are not 0001..{len(nums):04d} without gaps: {nums}")
+    elif nums:
+        r("ok", f"{len(nums)} ADRs")
+
+    # Git: the directory, not a chat, is the record.
+    if not (root / ".git").exists():
+        r("warn", "not a git repository; history of decisions will live nowhere")
+    elif git("-C", str(root), "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+        r("info", "no commits yet")
+
+    print(f"\n{bad} failing, {warns} warnings")
+    return 1 if bad else 0
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="labkit", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("init", "adopt", "sync", "doctor"):
+        p = sub.add_parser(name)
+        p.add_argument("dir", nargs="?", default=".")
+        if name == "doctor":
+            continue
+        p.add_argument("--profiles", help="comma list beyond core, e.g. cpp,extras")
+        p.add_argument("--tools", help="comma list of adapters, e.g. claude,codex")
+        p.add_argument("--force", action="store_true", help="replace locally edited managed skills")
+        p.add_argument("-n", "--dry-run", action="store_true")
+        if name in ("init", "adopt"):
+            p.add_argument("--purpose", default="One paragraph on what this workspace is for.")
+    p = sub.add_parser("upgrade")
+    p.add_argument("sources", nargs="*", help="source names from kit.toml (default: all)")
+    p.add_argument("-n", "--dry-run", action="store_true")
+    a = ap.parse_args()
+    try:
+        rc = {
+            "init": lambda: cmd_setup(a, False),
+            "adopt": lambda: cmd_setup(a, True),
+            "sync": lambda: cmd_sync(a),
+            "upgrade": lambda: cmd_upgrade(a),
+            "doctor": lambda: doctor(Path(a.dir).resolve()),
+        }[a.cmd]()
+    except LabkitError as e:
+        say("fail", str(e))
+        rc = 2
+    sys.exit(rc)
+
+
+if __name__ == "__main__":
+    main()
