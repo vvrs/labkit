@@ -122,7 +122,8 @@ note = "Cursor reads AGENTS.md and .agents/skills/ natively."
 [adapters.antigravity]
 note      = "Antigravity reads .agents/skills/ natively. GEMINI.md imports AGENTS.md for rules."
 files     = { "GEMINI.md" = "@AGENTS.md\n" }
-workflows = { dir = ".agents/workflows", prefix = "" }
+# Opt-in: uncomment if your Antigravity `/` menu lists workflows but not skills.
+# workflows = { dir = ".agents/workflows", prefix = "" }
 
 [defaults]
 profiles = ["core"]

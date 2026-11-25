@@ -216,6 +216,13 @@ more = ["gamma"]
         self.assertFalse((self.ws / ".agents/workflows/gamma.md").exists())
         self.assertTrue(mine.exists())
 
+    def test_switching_the_workflow_adapter_off_removes_its_shims(self) -> None:
+        self.run_labkit("init", "--profiles", "more")
+        self.assertTrue((self.ws / ".agents/workflows/gamma.md").exists())
+        self.config.write_text(self.config.read_text().replace('workflows = { dir = ".agents/workflows", prefix = "" }\n', ""))
+        self.assertIn("remove workflow .agents/workflows/gamma.md", self.run_labkit("sync").stdout)
+        self.assertFalse((self.ws / ".agents/workflows/gamma.md").exists())
+
     def test_doctor_flags_a_stale_workflow_shim(self) -> None:
         self.run_labkit("init", "--profiles", "more")
         shutil.rmtree(self.ws / ".agents/skills/gamma")

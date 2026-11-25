@@ -275,13 +275,14 @@ def sync_adapters(root: Path, kit: dict, tools: list[str], lock: dict, dry: bool
 
 
 WORKFLOW_MARK = "<!-- labkit:workflow"
+WORKFLOW_DIR = ".agents/workflows"  # always swept, so switching the adapter off cleans up
 
 
 def workflow_plan(root: Path, kit: dict, tools: list[str]) -> dict[Path, str]:
     """Workflow files the tools' adapters want: one per user-invoked skill, pointing at its SKILL.md.
 
-    Some surfaces (Antigravity IDE) offer no `/` for skills and hide user-invoked skills from the
-    model, so those skills are unreachable. A one-line workflow restores `/<skill>` there.
+    Opt-in, for surfaces whose `/` menu lists workflows but not skills. Where the menu lists both
+    (current Antigravity IDE), the shims only duplicate entries.
     """
     plan: dict[Path, str] = {}
     sdir = root / SKILLS
@@ -305,7 +306,7 @@ def workflow_plan(root: Path, kit: dict, tools: list[str]) -> dict[Path, str]:
 
 
 def generated_workflows(root: Path, kit: dict, tools: list[str]) -> list[Path]:
-    dirs = {kit["adapters"].get(t, {}).get("workflows", {}).get("dir") for t in tools} - {None}
+    dirs = {kit["adapters"].get(t, {}).get("workflows", {}).get("dir") for t in tools} - {None} | {WORKFLOW_DIR}
     return [f for d in sorted(dirs) if (root / d).is_dir() for f in sorted((root / d).glob("*.md"))
             if WORKFLOW_MARK in f.read_text()]
 
@@ -323,7 +324,7 @@ def sync_workflows(root: Path, kit: dict, tools: list[str], old_tools: list[str]
                 p.write_text(content)
     for p in generated_workflows(root, kit, sorted(set(tools) | set(old_tools))):
         if p not in plan:
-            say("info", f"remove workflow {p.relative_to(root)} (its skill is gone or no longer user-invoked)")
+            say("info", f"remove workflow {p.relative_to(root)} (no adapter wants it now)")
             if not dry:
                 p.unlink()
 
