@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.svg" alt="labkit" width="100%"></p>
+
 # labkit
 
 Set up a project folder so that any coding agent can open it and know the project: Claude Code, Codex, Cursor, Antigravity, and whatever comes next. Everything the agents need is in the folder, in one place per fact. Nothing important lives only in a chat.

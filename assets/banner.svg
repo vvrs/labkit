@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="labkit">
+  <title>labkit</title>
+  <style>
+    .bg { fill: #ffffff; }
+    .m { fill: none; stroke: #111; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+    .c { fill: none; stroke: #111; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .w { fill: #111; font: 600 112px ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; letter-spacing: -3px; }
+    .t { fill: #6b6b6b; font: 400 28px ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d0d0d; } .m { stroke: #f2f2f2; } .c { stroke: #f2f2f2; } .w { fill: #f2f2f2; } .t { fill: #9a9a9a; }
+    }
+  </style>
+  <rect class="bg" width="1280" height="320"/>
+  <g transform="translate(194 80) scale(2.5)">
+    <path class="m" d="M26 10V26L12.5 49.5Q10 54 15.5 54H48.5Q54 54 51.5 49.5L38 26V10M22 10H42"/>
+    <path class="c" d="M26 39.5L21.5 44L26 48.5M38 39.5L42.5 44L38 48.5M34.5 38.5L29.5 49.5"/>
+  </g>
+  <text class="w" x="374" y="190">labkit</text>
+  <text class="t" x="378" y="240">One folder any coding agent can open and understand.</text>
+</svg>

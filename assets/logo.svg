@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-label="labkit">
+  <title>labkit</title>
+  <style>
+    .m { fill: none; stroke: #111; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+    .c { fill: none; stroke: #111; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    @media (prefers-color-scheme: dark) { .m { stroke: #f2f2f2; } .c { stroke: #f2f2f2; } }
+  </style>
+  <path class="m" d="M26 10V26L12.5 49.5Q10 54 15.5 54H48.5Q54 54 51.5 49.5L38 26V10M22 10H42"/>
+  <path class="c" d="M26 39.5L21.5 44L26 48.5M38 39.5L42.5 44L38 48.5M34.5 38.5L29.5 49.5"/>
+</svg>
