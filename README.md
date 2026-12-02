@@ -66,6 +66,8 @@ End with `/session-end`. It writes the end time, the duration, what was done wit
 
 For replies shaped for a reader with ADHD, add the `focus` profile (`--profiles focus`). It installs [i-have-adhd](https://github.com/ayghri/i-have-adhd), and `/session-begin` turns it on for every session in that workspace.
 
+See [`docs/workflow.md`](docs/workflow.md) for the full workflow from `labkit init` through deciding, slicing tickets, TDD, review, and closing out.
+
 ## Where skills come from
 
 Apart from `session-begin` and `session-end` in [`skills/`](skills/), labkit includes no skill text. [`kit.toml`](kit.toml) lists git sources pinned to a commit and maps each skill to a folder in one of them. On install, labkit fetches the source into `~/.cache/labkit` and copies the skill folder into the workspace. It adds the source's `LICENSE` to each installed skill and then applies any `[[patches]]`.
